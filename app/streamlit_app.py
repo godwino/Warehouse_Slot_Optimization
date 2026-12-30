@@ -7,12 +7,14 @@ from dataclasses import asdict
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pandas as pd
 import streamlit as st
+from sqlalchemy.exc import SQLAlchemyError
 from src.models import Product, Config
 from src.sample_data import sample, warehouse_sample
 from src.validation import validate, csv_text, read_csv
 from src.evaluation import compare, frequencies, sequence, pallet_stability_proxy, stable_recommendation_table
 from src.optimization import optimize, place_new
-from src.persistence import Store, snapshot, restore
+from src.persistence import snapshot, restore
+from app.database_ui import setup_database, authenticate_ui, show_database, show_qa_database, load_session
 from src.movement import move_plan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,16 +33,26 @@ def main():
         'case placement, not live warehouse execution. All recommendations still '
         'require QA review before use.'
     )
-    if 'dataset' not in st.session_state:
-        c = Config()
-        p, l, o = sample(c)
-        st.session_state.dataset = (p, l, o, c, {x.sku: x.location for x in p})
+    try:
+        database, require_login = setup_database()
+        actor, role = authenticate_ui(database, require_login)
+        if 'dataset' not in st.session_state:
+            recorded = database.read_master(actor)
+            if recorded:
+                load_session(recorded[1], recorded[0])
+            else:
+                c = Config()
+                p, l, o = sample(c)
+                load_session(snapshot(p, l, o, c, {x.sku: x.location for x in p}))
+    except (SQLAlchemyError, PermissionError, ValueError):
+        st.error('Unable to load the planning database. Check the connection and account permissions.')
+        st.stop()
     p, l, o, c, a = st.session_state.dataset
     page = st.sidebar.radio(
         'Workspace',
         ['Overview', 'Place a New Product', 'Improve Existing Positions',
          'Follow a Sample Assignment', 'QA Review and Move Plan',
-         'Data and Validation', 'Stakeholder Brief']
+         'Data and Validation', 'Warehouse Database', 'Stakeholder Brief']
     )
     st.sidebar.caption(f'Active dataset: {len(p):,} SKUs · {len(l):,} locations · {len({x.zone for x in l})} zones. Verify the source and route before use.')
     base = {x.sku: x.location for x in p if x.location}
@@ -241,39 +253,9 @@ def main():
             ])
         st.write('The same products and quantities follow explicit route sequence. Earlier supporting cases may improve the proxy. This illustration does not model layers, placement orientation, total top load or physical stability in detail.')
     elif page == 'QA Review and Move Plan':
-        (ROOT / 'data').mkdir(exist_ok=True)
-        store = Store(ROOT / 'data' / 'scenarios.sqlite3')
-        plan = move_plan(p, l, a)
-        st.info('Approval records a local decision only. It does not execute moves or change Vocollect/WMS.')
-        st.write('Local SQLite is not enterprise authentication or a production approval system. Reviewer names are self-reported.')
-        if not plan['safe']:
-            st.error('; '.join(plan['errors']))
-        st.dataframe(plan['steps'])
-        st.download_button('Download action list', pd.DataFrame(plan['steps']).to_csv(index=False), 'move_plan.csv')
-        name = st.text_input('Scenario name', 'Zone 1 QA candidate')
-        if st.button('Save immutable draft'):
-            st.session_state.sid = store.save(name, snapshot(p, l, o, c, a))
-            st.success('Draft saved')
-        choices = store.list()
-        if choices:
-            sid = st.selectbox('Saved scenario', choices, format_func=lambda x: f'{x[0]}: {x[1]}')[0]
-            payload = store.load(sid)
-            st.download_button('Export selected scenario JSON', json.dumps(payload, indent=2), 'scenario.json')
-            if st.button('Load selected scenario'):
-                st.session_state.dataset = restore(payload)
-                st.rerun()
-            st.dataframe(store.history(sid), column_config={0: 'Status', 1: 'Reviewer', 2: 'Notes', 3: 'UTC timestamp'})
-            with st.form('review'):
-                status = st.selectbox('Next review state', ['reviewed', 'approved', 'rejected'])
-                reviewer = st.text_input('Reviewer')
-                notes = st.text_area('Review notes')
-                if st.form_submit_button('Record decision'):
-                    try:
-                        store.review(sid, status, reviewer, notes)
-                        st.success('Decision recorded for saved scenario')
-                    except ValueError as e:
-                        st.error(str(e))
-        store.db.close()
+        show_qa_database(database, actor, role, (p, l, o, c, a))
+    elif page == 'Warehouse Database':
+        show_database(database, actor, role, (p, l, o, c, a))
     elif page == 'Data and Validation':
         st.write('Import all three CSVs together. Validation is atomic: any error keeps the current dataset. Templates include all columns; booleans use true/false. Stock capacity and rack limits are declared values, not inferred from case volume.')
         uploads = {}
@@ -306,7 +288,7 @@ def main():
                         pp, ll, oo = parsed['products'], parsed['locations'], parsed['orders']
                         aa = {x.sku: x.location for x in pp if x.location}
                         restore(snapshot(pp, ll, oo, c, aa))
-                        st.session_state.dataset = (pp, ll, oo, c, aa)
+                        load_session(snapshot(pp, ll, oo, c, aa))
                         st.rerun()
                     except ValueError as e:
                         errors.append(str(e))
@@ -316,7 +298,7 @@ def main():
         st.write('Load 5,000 fabricated products across five zones and 5,280 test pick faces. This replaces the active in-memory dataset; save your scenario first.')
         if st.button('Load 5,000-SKU synthetic warehouse'):
             pp, ll, oo, cc = warehouse_sample()
-            st.session_state.dataset = (pp, ll, oo, cc, {x.sku: x.location for x in pp})
+            load_session(snapshot(pp, ll, oo, cc, {x.sku: x.location for x in pp}))
             st.session_state.pop('placement', None)
             st.session_state.pop('result', None)
             st.rerun()
@@ -334,14 +316,14 @@ def main():
                 cc = Config(aisles, start, end, spacing, aisle_space, speed, handling, c.move_penalty, c.travel_weight)
                 try:
                     pp, ll, oo = sample(cc)
-                    st.session_state.dataset = (pp, ll, oo, cc, {x.sku: x.location for x in pp})
+                    load_session(snapshot(pp, ll, oo, cc, {x.sku: x.location for x in pp}))
                     st.rerun()
                 except ValueError as e:
                     st.error(str(e))
         imported = st.file_uploader('Import scenario JSON', type='json')
         if imported and st.button('Validate and load scenario'):
             try:
-                st.session_state.dataset = restore(json.loads(imported.getvalue()))
+                load_session(json.loads(imported.getvalue()))
                 st.rerun()
             except (ValueError, KeyError, TypeError) as e:
                 st.error(f'Invalid scenario: {e}')

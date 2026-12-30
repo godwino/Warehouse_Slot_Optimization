@@ -40,3 +40,8 @@
   against identical historical assignments and independently validated outcomes.
 - [ ] Real-data QA/Operations pilot: measured case and rack ratings, picking times,
   handling observations, damage rates and a reversible approved relocation plan.
+
+- [x] Transactional SQLite/PostgreSQL planning storage, versioned recorded layout,
+  approvals, audit trail and basic database-backed role controls.
+- [ ] Configure an authorized hosted PostgreSQL instance, enterprise identity,
+  backup/recovery, network controls, migrations and an independent security review.
