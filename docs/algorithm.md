@@ -12,7 +12,26 @@ The sequence proxy is the weighted mean across all assignments. Lower is preferr
 
 Existing-layout objective = proxy + move penalty * number of products moved from baseline + travel weight * illustrative travel meters / number of order lines. Defaults: 0.002 per move and zero travel weight. Best feasible improving vacancy moves, swaps and bounded three-cycles are searched for up to three passes. Candidates must have a safe staging plan. No optimality guarantee; no OR-Tools dependency. No-improvement is an explicit outcome.
 
-New products: enumerate compatible locations and recursively displace occupants toward vacancies (up to selected depth, at most 10,000 location checks). Rank = move penalty * existing moves + expected line frequency * route index / 10,000. This is a transparent cold-start preference for earlier routes, not evidence of pallet sequence improvement. It does not invent co-occurrence for a new SKU. Ranking can favor relocations when the assumed frequency outweighs their penalty. Search order and bounds can omit feasible options.
+New products: check all locations in the approved zone with the existing hard constraints.
+Rank direct vacancies and, optionally, feasible occupied-target displacement chains
+ending in a real vacancy. The local compatibility score uses:
+- 40% dimensional similarity (mean ratio of smaller/larger upright footprint sides
+  and case height for each immediate earlier/later occupied face in the same aisle);
+- 40% directional packaging compatibility (1 / (1 + pair cost), in pick direction);
+- 10% matching declared category;
+- 10% bounded frequency/route preference (unknown frequency is neutral).
+Missing neighboring faces are neutral (0.5) rather than evidence of compatibility.
+Subtract (0.10 + configured move penalty) per existing SKU displaced. The displayed
+score clips at zero and is scaled to 100; the raw score determines ranking.
+The score is a local heuristic, not predicted placement time, actual load proof,
+or physical layer packing. It does not invent co-occurrence for an unseen SKU or
+fully evaluate the consequences of moving the displaced product on historical orders.
+The search checks ALL direct vacancies in the approved zone before considering at most
+40 preliminary ranked occupied targets, with at most 10,000 additional chain checks
+and depth 0–3. Each returned recommendation passes movement-plan validation.
+Search limits may omit feasible and better options; no feasible result is not proof
+that no solution exists. The demo warehouse scale (5,000 SKUs) applies to new-product
+placement; existing-layout exhaustive search is not yet warehouse-scale.
 
 ## Hard checks
 

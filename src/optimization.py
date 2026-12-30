@@ -37,32 +37,6 @@ def optimize(products,locations,orders,config=None,max_passes=3):
     return {'assignment':best,'status':'Improvement found' if accepted else 'No improvement found','objective_before':score(baseline),'objective_after':value,
             'optimality_guaranteed':False,'search':'Best feasible vacancy/swap and bounded three-cycle search; at most three passes','plan':move_plan(products,locations,best)}
 
-def place_new(product,products,locations,orders,config=None,max_depth=3,limit=10):
-    c=config or Config()
-    if product.sku in {p.sku for p in products} or product.location: raise ValueError('New SKU must be unique and unslotted')
-    allp=products+[product]; base={p.sku:p.location for p in products if p.location}; ps={p.sku:p for p in allp}; ls={l.location_id:l for l in locations}
-    errors=validate(allp,locations,orders,base)
-    if errors: raise ValueError('; '.join(errors))
-    results=[]
-    explored=0
-    def paths(s,a,depth,visited):
-        nonlocal explored
-        p=ps[s]
-        for l in locations:
-            if explored >= 10000: return
-            explored += 1
-            if l.locked or l.location_id in visited or fit(p,l): continue
-            occupant=next((k for k,v in a.items() if v==l.location_id),None)
-            if occupant is None: yield {**a,s:l.location_id}
-            elif depth>0 and not ps[occupant].locked and not ls[a[occupant]].locked:
-                for relocated in paths(occupant,a,depth-1,visited|{l.location_id}): yield {**relocated,s:l.location_id}
-    for a in paths(product.sku,base,max_depth,set()):
-        plan=move_plan(allp,locations,a)
-        if not plan['safe']: continue
-        moved=sum(a[s]!=base[s] for s in base)
-        # Cold start uses declared expected line frequency, no invented co-occurrence.
-        rank=c.move_penalty*moved+product.expected_frequency*ls[a[product.sku]].route/10000
-        results.append({'assignment':a,'location':a[product.sku],'existing_moves':moved,'rank_cost':rank,'plan':plan,
-                        'explanation':'Upright dimension, case weight, zone, stock and lock checks passed. Cold-start route preference uses assumed frequency; no historical co-occurrence evidence for this SKU.'})
-    results.sort(key=lambda r:(r['rank_cost'],r['existing_moves'],r['location']))
-    return {'status':'Options found' if results else 'Infeasible within configured chain depth','options':results[:limit],'max_displacements':max_depth,'candidate_checks':explored,'search_limit':10000}
+
+# Keep the original public import path for existing clients.
+from .new_product import place_new
