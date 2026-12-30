@@ -1,47 +1,22 @@
-# Roadmap
+# SmartSlot AI rollout
 
-## v0.1.x Stabilization
-- Improve parameter validation and error messages.
-- Add deterministic snapshot tests for simulation output ranges.
-- Add export package containing all run artifacts in one zip.
+## Prototype implementation
+- [x] Five-zone 5,000-SKU synthetic warehouse and consistent assignment history
+- [x] CSV validation and atomic dataset loading
+- [x] New-SKU dimensional/packaging fit and explainable adjacent-case ranking
+- [x] Bounded vacancy/swap/displacement relocation recommendations and modeled staging
+- [x] Warehouse-wide sparse optimization with chronological held-out evidence and optional bounded 3D training guard
+- [x] Sequential upright 3D pallet placement, full planar support and modeled cumulative load
+- [x] Placement exceptions, side-switch and access proxies with paired comparison
+- [x] Executive scenario arithmetic, detailed export and observed pilot-rate template
+- [x] SQLite and PostgreSQL planning database, basic sign-in, roles, approvals, versioning and audit
+- [x] Regression tests and PostgreSQL CI integration
 
-## v0.2.0 Data Integration
-- Add "real data mode" with CSV ingestion:
-  - SKU master
-  - Order history
-  - Current slot assignments
-  - Truck/ASN history
-- Add schema validation and data quality checks.
-- Compare synthetic vs real-data runs in dashboard.
-
-## v0.3.0 Optimization Upgrade
-- Introduce constrained optimization (OR-Tools/Pyomo):
-  - Move limits per shift
-  - Hazard/weight compatibility
-  - Zone constraints
-- Add net-benefit model:
-  - travel saved
-  - re-slot labor cost
-  - disruption cost
-
-## v0.4.0 Productionization
-- Add FastAPI service for simulation/slotting APIs.
-- Add audit logging and versioned recommendation records.
-- Add authentication and role-based approval workflow.
-- Deploy with CI/CD and observability dashboard.
-
-
-## SmartSlot rollout
-- [x] New-SKU adjacent-case compatibility, bounded displacement search, ranked QA UI.
-- [x] Five-zone synthetic warehouse generation and new-product scale regression.
-- [ ] Sequential 3D case placement model with cumulative support, accessible faces,
-  placement exceptions and measured rehandling assumptions.
-- [ ] Candidate-screened existing-layout optimization across 5,000 SKUs, evaluated
-  against identical historical assignments and independently validated outcomes.
-- [ ] Real-data QA/Operations pilot: measured case and rack ratings, picking times,
-  handling observations, damage rates and a reversible approved relocation plan.
-
-- [x] Transactional SQLite/PostgreSQL planning storage, versioned recorded layout,
-  approvals, audit trail and basic database-backed role controls.
-- [ ] Configure an authorized hosted PostgreSQL instance, enterprise identity,
-  backup/recovery, network controls, migrations and an independent security review.
+## Authorization-dependent production work
+- [ ] Provision an authorized hosted PostgreSQL database, test connection, migration and backup/restore.
+- [ ] Integrate enterprise identity/SSO/MFA, network and secret controls; independent security review.
+- [ ] Measure actual item packaging/stacking limits, pick-face/rack capacity, paths and operating rules.
+- [ ] Validate the virtual placement model against observed assignments and qualified safety review.
+- [ ] Pilot a small reversible set of changes, collect comparable exposure and outcomes.
+- [ ] Map an approved WMS export/interface, security review and test environment; no automatic moves without authorization.
+- [ ] Evaluate production monitoring, support and change-management requirements with QA and Operations.

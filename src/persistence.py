@@ -14,6 +14,7 @@ def snapshot(products,locations,orders,config,assignment):
 def restore(data):
     if data['version']!=1: raise ValueError('Unsupported scenario version')
     p=[Product(**r) for r in data['products']]; l=[Location(**r) for r in data['locations']]; o=[OrderLine(**r) for r in data['orders']]; c=Config(**data['config']); a=data['assignment']
+    if not p or not l: raise ValueError('A scenario requires at least one product and pick location')
     errors=validate(p,l,o)+validate(p,l,o,a)
     if errors: raise ValueError('; '.join(errors))
     if any(not math.isfinite(v) for v in [c.bay_spacing_m,c.aisle_spacing_m,c.walking_mps,c.handling_seconds,c.move_penalty,c.travel_weight]): raise ValueError('Configuration numbers must be finite')

@@ -69,3 +69,19 @@ def warehouse_sample(seed=42):
                     orders.append(OrderLine(f'2026-09-{day:02d}', assignment,
                                             assignment, p.sku, rng.randint(1, 4), zone))
     return products, locations, orders, Config(aisle_order=','.join(aisles))
+
+
+def pallet_stress_sample():
+    """Deliberately constructed, two-SKU sequence stress test, not historical data."""
+    locations=[Location(f'D3-{i:02d}','Zone 1','D3',i,1,i-1) for i in range(1,7)]
+    products=[
+        Product('DEMO-CHIPS','Demo fragile chips','Chips','Zone 1',2.,40.,30.,20.,
+                'fragile carton',.1,.95,0.,'D3-02',required_stock=9),
+        Product('DEMO-WATER','Demo bottled water','Water','Zone 1',15.,40.,30.,20.,
+                'shrink wrap',.9,.1,35.,'D3-04',required_stock=9),
+    ]
+    orders=[]
+    for day in range(1,6):
+        for p in products:
+            orders.append(OrderLine(f'2026-09-{day:02d}',f'O{day}',f'A{day}',p.sku,9,'Zone 1'))
+    return products,locations,orders,Config(aisle_order='D3',start_number=1,end_number=6)

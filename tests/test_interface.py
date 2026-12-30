@@ -20,7 +20,7 @@ class InterfaceTests(unittest.TestCase):
     def test_all_sections_render(self):
         at = AppTest.from_file(APP, default_timeout=30).run()
         for page in ['Overview', 'Place a New Product', 'Improve Existing Positions',
-                     'Follow a Sample Assignment', 'QA Review and Move Plan',
+                     'Follow a Sample Assignment', '3D Pallet Builder', 'Executive Dashboard', 'Observed Pilot Results', 'QA Review and Move Plan',
                      'Data and Validation', 'Warehouse Database', 'Stakeholder Brief']:
             with self.subTest(page=page):
                 at.sidebar.radio[0].set_value(page).run()
@@ -96,3 +96,25 @@ class InterfaceTests(unittest.TestCase):
             self.assertEqual(list(at.exception),[])
             self.assertTrue(at.sidebar.radio)
             self.assertEqual(at.session_state.db_actor,'admin')
+
+    def test_optimizer_and_visual_evaluation(self):
+        at = AppTest.from_file(APP, default_timeout=45).run()
+        at.sidebar.radio[0].set_value('Data and Validation').run()
+        next(b for b in at.button if b.label == 'Load 5,000-SKU synthetic warehouse').click().run()
+        at.sidebar.radio[0].set_value('Improve Existing Positions').run()
+        next(b for b in at.button if b.label == 'Find feasible improvements').click().run()
+        self.assertEqual(list(at.exception),[])
+        _,r=at.session_state.result
+        self.assertEqual(len(r['assignment']),5000)
+        self.assertTrue(r['plan']['safe'])
+        at.sidebar.radio[0].set_value('3D Pallet Builder').run()
+        next(b for b in at.button if b.label == 'Simulate current and proposed pallets').click().run()
+        self.assertEqual(list(at.exception),[])
+        self.assertEqual(at.session_state.pallet_visual[-1]['requested_cases'],at.session_state.pallet_visual[-2]['requested_cases'])
+        at.sidebar.radio[0].set_value('Executive Dashboard').run()
+        next(s for s in at.slider if s.label == 'Evaluation assignments per zone').set_value(2)
+        next(b for b in at.button if b.label == 'Run paired evaluation').click().run()
+        self.assertEqual(list(at.exception),[])
+        report=at.session_state.pallet_comparison[1]
+        self.assertEqual(report['assignments'],10)
+        self.assertEqual(report['totals']['current']['requested_cases'],report['totals']['proposed']['requested_cases'])

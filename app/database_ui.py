@@ -29,7 +29,7 @@ def get_database(url, demo):
 def load_session(payload, revision=None):
     st.session_state.dataset = restore(payload)
     st.session_state.db_revision = revision
-    for key in ('placement', 'result'):
+    for key in ('placement', 'result', 'pallet_visual', 'pallet_comparison'):
         st.session_state.pop(key, None)
 
 
