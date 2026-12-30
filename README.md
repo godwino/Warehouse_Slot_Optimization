@@ -31,7 +31,7 @@ The export command creates reproducible synthetic CSVs, blank templates and an i
 7. Data and Validation supports CSVs, scenario JSON, configurable pilot geometry and a 5,000-SKU synthetic warehouse across five zones (5,280 pick faces, 14,400 order lines). Loading a demo replaces the active in-memory draft. Existing-layout exhaustive search is disabled in the UI above 500 SKUs; new-product placement is warehouse-scale.
 8. Stakeholder Brief provides a downloadable pilot outline focused on pallet stability and picker safety.
 
-SQLite snapshots and review history live in `data/scenarios.sqlite3`. Export/import scenario JSON includes data, configuration and proposed assignments; review history stays in the local database and is not imported as an approval. This is not enterprise authentication or a production approval system.
+The Warehouse Database page uses local SQLite (`data/smartslot.sqlite3`) by default, or PostgreSQL when configured. Product/location masters, picking history, versioned assignments, immutable proposals, QA decisions and audit history persist in the selected database. PostgreSQL requires sign-in. The legacy `data/scenarios.sqlite3` file is left untouched; export old draft snapshots using the previous version before upgrading, then import them as new drafts (old approvals are not transferred). See [database setup](docs/database.md).
 
 ## Modules and retained features
 
@@ -60,3 +60,12 @@ Heuristic search is bounded, not globally optimal. Existing-layout optimization 
 
 The five-zone test layout is fabricated. It is not a representation of a particular
 distribution centre. See [algorithm](docs/algorithm.md) for score details and limits.
+
+
+## Persistent database setup
+
+For a synthetic demo, no external database is required. Load the 5,000-SKU demo,
+open Warehouse Database and initialize the recorded baseline. To run the
+authenticated PostgreSQL mode, configure the private deployment secrets described
+in [database setup](docs/database.md). Never commit credentials or use actual
+warehouse data without authorization.
