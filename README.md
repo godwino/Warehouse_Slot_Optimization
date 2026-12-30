@@ -26,9 +26,9 @@ The export command creates reproducible synthetic CSVs, blank templates and an i
 2. Decision-tree recommendation helps you enter product size, weight, support and crushability, then ranks the best warehouse slot options using practical fit and stability logic.
 3. Improve Existing Positions evaluates vacancies, swaps and bounded three-product cycles. Inspect current/proposed route maps and objective values with a focus on case compatibility and stable pallet construction.
 4. Follow a Sample Assignment compares identical case quantities on the explicit route and highlights support/crushability trade-offs in pallet formation.
-5. Place a New Product ranks vacancies and displacement chains using expected frequency as a cold-start assumption while checking whether a case can be safely integrated into stable pallet builds.
+5. Place a New Product checks every location in the approved zone, then ranks feasible vacancies and bounded displacement chains using nearby case dimensions, height, directional packaging compatibility, category match, expected frequency and relocation effort. The score is a proxy, not physical pallet validation.
 6. QA Review saves an immutable scenario. Record reviewed before approved, with reviewer and notes. Approval does not execute moves, but it does create a decision record for safe pallet build planning.
-7. Data and Validation supports searches, CSVs, scenario JSON and demo route configuration (01-48 or 11-58). Regenerating the demo replaces the active in-memory draft.
+7. Data and Validation supports CSVs, scenario JSON, configurable pilot geometry and a 5,000-SKU synthetic warehouse across five zones (5,280 pick faces, 14,400 order lines). Loading a demo replaces the active in-memory draft. Existing-layout exhaustive search is disabled in the UI above 500 SKUs; new-product placement is warehouse-scale.
 8. Stakeholder Brief provides a downloadable pilot outline focused on pallet stability and picker safety.
 
 SQLite snapshots and review history live in `data/scenarios.sqlite3`. Export/import scenario JSON includes data, configuration and proposed assignments; review history stays in the local database and is not imported as an approval. This is not enterprise authentication or a production approval system.
@@ -43,4 +43,20 @@ See [algorithm](docs/algorithm.md), [data dictionary](docs/data_dictionary.md) a
 
 ## Limits
 
-Heuristic search is bounded, not globally optimal. Existing-layout optimization performs at most three passes; three-cycles cover only the first twelve movable products. New-product search is capped at 10,000 location checks and configured displacement depth, so an infeasible result means none found within that search. No physical pallet simulation, layer packing, aggregate stacking-load proof, damage prediction, WMS/Vocollect integration, operational execution, enterprise identities or production approval controls are implemented. Shared rack-beam loads and geometric stock packing require measured data and a future model. Declared stock capacity is checked separately from upright case fit. Geometry/timing and synthetic case characteristics require local validation. Do not use illustrative load ratings as manufacturer specifications.
+Heuristic search is bounded, not globally optimal. Existing-layout optimization performs at most three passes; three-cycles cover only the first twelve movable products. New-product search checks every location in the approved zone before ranking up to 40 occupied targets with at most 10,000 additional chain checks and the configured displacement depth. No feasible result means none found within those limits. No physical pallet simulation, layer packing, aggregate stacking-load proof, damage prediction, WMS/Vocollect integration, operational execution, enterprise identities or production approval controls are implemented. Shared rack-beam loads and geometric stock packing require measured data and a future model. Declared stock capacity is checked separately from upright case fit. Geometry/timing and synthetic case characteristics require local validation. Do not use illustrative load ratings as manufacturer specifications.
+
+## SmartSlot QA placement walkthrough
+
+1. In Data and Validation, load the 5,000-SKU synthetic warehouse (save existing drafts first).
+2. Open Place a New Product. Enter the SKU, case weight, upright length/width/height,
+   category and approved zone. Confirm measured stock, permitted levels and packaging
+   ratings; the provided packaging defaults are illustrative, not specifications.
+3. Set the maximum displacement depth (0 for vacancies only). Confirm the QA
+   verification requirement and request recommendations.
+4. Compare ranked results, actual immediate earlier/later neighbors in the same aisle,
+   dimensional and directional scores, rejected constraints and move counts.
+5. Choose a draft, then use the existing QA Review and Move Plan workflow.
+   The app does not alter actual warehouse records or execute moves.
+
+The five-zone test layout is fabricated. It is not a representation of a particular
+distribution centre. See [algorithm](docs/algorithm.md) for score details and limits.

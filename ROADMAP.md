@@ -29,3 +29,14 @@
 - Add audit logging and versioned recommendation records.
 - Add authentication and role-based approval workflow.
 - Deploy with CI/CD and observability dashboard.
+
+
+## SmartSlot rollout
+- [x] New-SKU adjacent-case compatibility, bounded displacement search, ranked QA UI.
+- [x] Five-zone synthetic warehouse generation and new-product scale regression.
+- [ ] Sequential 3D case placement model with cumulative support, accessible faces,
+  placement exceptions and measured rehandling assumptions.
+- [ ] Candidate-screened existing-layout optimization across 5,000 SKUs, evaluated
+  against identical historical assignments and independently validated outcomes.
+- [ ] Real-data QA/Operations pilot: measured case and rack ratings, picking times,
+  handling observations, damage rates and a reversible approved relocation plan.

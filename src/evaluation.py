@@ -62,11 +62,14 @@ def travel(orders, a, locations, c):
     for o in orders:
         groups[(o.date, o.assignment_id, o.zone)].append(o)
     total = 0
+    zone_aisles = defaultdict(set)
+    for loc in locations:
+        zone_aisles[loc.zone].add(loc.aisle)
     for lines in groups.values():
         aisles = defaultdict(list)
         for o in lines:
             aisles[ls[a[o.sku]].aisle].append(ls[a[o.sku]].bay)
-        order = c.aisle_order.split(',')
+        order = [name for name in c.aisle_order.split(',') if name in zone_aisles[lines[0].zone]]
         if any(x not in order for x in aisles):
             raise ValueError('Configure aisle order for every active aisle')
         total += sum(2 * (max(bays) - c.start_number + 1) * c.bay_spacing_m for bays in aisles.values())
@@ -91,35 +94,32 @@ def stability_score(product_a, product_b, direction='below'):
     return max(0.0, min(1.0, score))
 
 
-def pallet_stability_proxy(products, assignment=None):
-    """Estimate pallet-building safety from case attributes and route order."""
-    current = assignment or {p.sku: p.location for p in products if p.location}
-    items = [p for p in products if p.sku in current]
-    if not items:
+def pallet_stability_proxy(products, assignment=None, locations=None):
+    """Illustrative adjacency score; compare only within each zone's pick route."""
+    current = assignment if assignment is not None else {p.sku: p.location for p in products if p.location}
+    by_zone = defaultdict(list)
+    route = {loc.location_id: loc.route for loc in locations or []}
+    for p in products:
+        if p.sku in current:
+            by_zone[p.zone].append(p)
+    if not by_zone:
         return {'stability_score': 0.0, 'risk_flags': ['No assignments'], 'heavy_after_fragile': 0}
-
-    ordered = sorted(items, key=lambda p: (current[p.sku] if current[p.sku] else '', p.weight_kg), reverse=False)
     heavy_after_fragile = 0
     risk_flags = []
-    for index, item in enumerate(ordered[:-1]):
-        next_item = ordered[index + 1]
-        if item.crushability > 0.6 and next_item.weight_kg > item.weight_kg * 1.5:
-            heavy_after_fragile += 1
-            risk_flags.append(f'{item.sku} before heavier case {next_item.sku}')
-        if item.weight_kg > next_item.weight_kg and item.crushability > 0.5:
-            risk_flags.append(f'Fragile case {item.sku} placed before a lighter case')
-
     score = 0.0
-    for i in range(len(ordered) - 1):
-        a = ordered[i]
-        b = ordered[i + 1]
-        score += stability_score(a, b, direction='below')
-    score = score / max(1, len(ordered) - 1)
-    return {
-        'stability_score': round(score, 4),
-        'risk_flags': risk_flags[:10],
-        'heavy_after_fragile': heavy_after_fragile,
-    }
+    count = 0
+    for items in by_zone.values():
+        ordered = sorted(items, key=lambda p: (route.get(current[p.sku], 0), current[p.sku]))
+        for item, next_item in zip(ordered, ordered[1:]):
+            if item.crushability > 0.6 and next_item.weight_kg > item.weight_kg * 1.5:
+                heavy_after_fragile += 1
+                risk_flags.append(f'{item.sku} before heavier case {next_item.sku}')
+            if item.weight_kg > next_item.weight_kg and item.crushability > 0.5:
+                risk_flags.append(f'Fragile case {item.sku} placed before a lighter case')
+            score += stability_score(item, next_item, direction='below')
+            count += 1
+    return {'stability_score': round(score / max(1, count), 4),
+            'risk_flags': risk_flags[:10], 'heavy_after_fragile': heavy_after_fragile}
 
 
 def evaluate(products, locations, orders, a, config=None):
@@ -129,15 +129,16 @@ def evaluate(products, locations, orders, a, config=None):
         raise ValueError('; '.join(errors))
     if c.walking_mps <= 0 or c.handling_seconds < 0:
         raise ValueError('Invalid timing assumptions')
+    baseline_locations = {p.sku: p.location for p in products}
     distance = travel(orders, a, locations, c)
     cases = sum(o.qty for o in orders)
     seconds = distance / c.walking_mps + cases * c.handling_seconds
-    stability = pallet_stability_proxy(products, a)
+    stability = pallet_stability_proxy(products, a, locations)
     return {
         'sequence_proxy': proxy(a, locations, evidence(products, orders)),
         'products_moved': sum(a.get(p.sku) != p.location for p in products if p.location),
         'constraint_violations': len(errors),
-        'affected_orders': len({(o.date, o.order_id) for o in orders if a[o.sku] != next(p.location for p in products if p.sku == o.sku)}),
+        'affected_orders': len({(o.date, o.order_id) for o in orders if a[o.sku] != baseline_locations[o.sku]}),
         'illustrative_travel_m': distance,
         'modeled_cases_per_hour': cases * 3600 / seconds if seconds else 0,
         'cases': cases,
