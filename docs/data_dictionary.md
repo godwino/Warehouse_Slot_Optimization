@@ -9,7 +9,7 @@ CSV templates contain every dataclass field. IDs are text, numeric values must b
 | Product | volume_cm3 | Calculated length * width * height; property, not a CSV input or fit test |
 | Product | packaging | Descriptive packaging type |
 | Product | support, crushability | Illustrative QA ratings 0 to 1; greater means stronger support / greater vulnerability |
-| Product | max_top_kg | Maximum single later case weight for proxy penalty; not full pallet cumulative-load proof |
+| Product | max_top_kg | Declared top-load value used by pairwise proxy and as a hypothetical cumulative static limit in the sequential model; not verified packaging strength |
 | Product | location, locked | Current location ID; fixed SKU flag |
 | Product | expected_frequency | Assumed new-product order-line count over comparable history window |
 | Product | required_stock, allowed_levels | Required pick-face cases; allowed level numbers separated by vertical bars |
@@ -24,4 +24,6 @@ CSV templates contain every dataclass field. IDs are text, numeric values must b
 | Derived | line_frequency, case_velocity | Observed line count and case sum across the supplied history window |
 | Derived | occupied / empty | Derived from assignment occupancy, never maintained independently |
 
-Scenario JSON contains version, products, locations, orders, config and proposed assignment map. Config includes aisle order, bay bounds, geometry, timing and objective weights. SQLite retains immutable scenario payloads plus append-only review events with self-reported reviewer, notes and UTC time. No roles or authentication are implied.
+Scenario JSON contains version, products, locations, orders, config and proposed assignment map. Config includes aisle order, bay bounds, geometry, timing and objective weights. SQLite demo and configured PostgreSQL retain versioned records and immutable scenario payloads with review events. Hosted mode uses basic authenticated roles; this is not enterprise identity.
+
+**Pallet simulator:** `allowed_orientations` must explicitly contain `rotate`, `rotated`, `90`, `base_rotation` or `both` (pipe-separated) to permit base rotation in the simulation. The location-fit check remains the original upright envelope check with allowable base rotation.

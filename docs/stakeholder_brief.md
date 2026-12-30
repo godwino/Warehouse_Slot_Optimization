@@ -24,3 +24,14 @@ Compare proxy score, moved products, affected orders, constraints and illustrati
 Before changes, collect a representative two-week baseline and agree definitions with QA and operations: rebuilds per completed pallet, damage incidents per 1,000 shipped cases, assignment picking minutes and replenishment labor minutes/cases. Record SKU mix, assignment case count, picker, shift, zone, promotions and exposure. Attribute damage consistently through shipping, and distinguish pre-existing damage.
 
 Measure slot/rack limits, packaging ratings, walking routes, replenishment constraints and assignment IDs first. QA signs off measured fit, safe staging and move instructions; operations schedules any physical moves separately. Start with a small reversible set in Zone 1 and retain a rollback layout. Use matched shifts/assignments or a controlled crossover with comparable case mix; avoid comparing different workloads as if layout caused the difference. Collect the same measures over at least two post-change weeks and track exceptions and replenishment burden. Report denominators, sample sizes, uncertainty and confounders; extend observation for sparse damage events. Agree operational stop criteria with site management before the pilot. Do not claim causal savings or damage reduction from synthetic proxy scores.
+
+## Warehouse-scale prototype extension
+
+Use the synthetic warehouse dataset to demonstrate the new-product form and
+five-zone optimizer. The 3D builder compares computed cases in identical
+assignment sequences; cases that cannot be placed by the heuristic are
+reported rather than moved or hidden. The dashboard's late-period sample and
+assumption-based labour scenario are not measured outcomes. The Observed Pilot
+Results page provides a separate aggregate CSV template and normalized rates
+for actual authorized before/after pilot measurements. Review the database and
+deployment setup guides before operational use.

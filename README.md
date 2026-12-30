@@ -1,62 +1,105 @@
-# Stable pallet builder for grocery pickers
+# SmartSlot AI — grocery slotting and pallet-build decision support
 
-A local Streamlit application for QA and warehouse teams to review case placement and build safer, more stable grocery pallets within approved zones. The primary goal is to help pickers assemble pallets that are stable, crush-resistant and more operationally safe, while still improving pick efficiency and decision quality. Credit: Godwin Osayamwen.
+Credit: Godwin Osayamwen.
 
-## Run on Windows PowerShell
+A Streamlit prototype for QA and Operations to inspect grocery SKU placement,
+recommend new-product pick faces and propose bounded warehouse layout
+improvements. It does not control a WMS, execute moves or certify pallet safety.
+
+## Run locally
+
+From the repository root:
 
 ```powershell
-cd C:\Users\Osayamwen\Desktop\Slot_Optimization\warehouse_digital_twin
 python -m venv .venv
-\.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-\.\.venv\Scripts\python.exe -m streamlit run app/streamlit_app.py
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m streamlit run app/streamlit_app.py
 ```
 
-Open the localhost address printed by Streamlit. For an environment with dependencies already installed: `python -m streamlit run app/streamlit_app.py`.
+Or, with dependencies installed: `python -m streamlit run app/streamlit_app.py`.
+Run tests: `python -m unittest discover -s tests -v`.
 
-```powershell
-python -m unittest discover -s tests -v
-python -m src.export_sample
-```
+## Demonstration workflow
 
-The export command creates reproducible synthetic CSVs, blank templates and an infeasible example in `data/sample/`. The application also offers CSV downloads and atomic validated bundle imports. Use exact template headers, UTF-8, ISO dates and true/false booleans. Empty current locations denote unslotted products; order lines cannot reference an unslotted product.
+1. **Data and Validation.** Load the deterministic 5,000-SKU synthetic
+   warehouse (five zones, 5,280 pick faces, 14,400 historical order lines), or
+   load the original small Zone 1 demo or the deliberately constructed two-SKU
+   pallet sequence stress test. Synthetic names, ratings, layouts and
+   measurements are fabricated. Authorized masters and assignment histories
+   may be imported together with the CSV templates.
+2. **Warehouse Database.** Initialize a recorded baseline and load the
+   current revision. SQLite demo mode requires no external database. Configure
+   private PostgreSQL connection settings for authenticated, durable storage.
+3. **Place a New Product.** Enter SKU, case weight, upright dimensions,
+   approved zone and packaging/stock/level constraints. Compare ranked
+   vacancies and bounded displacement chains, adjacent-case score explanation,
+   and feasible-in-model movement plan. Save an option as a draft.
+4. **Improve Existing Positions.** Use the warehouse-scale sparse optimizer.
+   Select a maximum number of changed SKUs per zone, candidate budget and
+   objective weights. Optionally require a modeled 3D training improvement,
+   with a stricter side-switch constraint if desired. Inspect recorded vs proposed maps and the actual
+   chronological late-period co-pick proxy. No global optimum is claimed.
+5. **3D Pallet Builder.** Select one zone assignment. Enter proposed model
+   pallet envelope, weight limit, orientation and handling assumptions.
+   Compare two computed, axis-aligned, sequential builds of identical cases.
+   Placed cases stay fixed; no-placement cases and unmodeled approaches remain
+   visible. A geometric result is not proof of physical or ergonomic safety.
+6. **Executive Dashboard.** Evaluate a deterministic sample of the late
+   period for the same assignment lines, compare placement attempts and
+   exceptions, side-switch proxies, envelope utilization and modeled handling
+   time, and calculate transparent hypothetical labour-capacity arithmetic.
+   Export paired results. The changed-order diagnostic sample is not representative
+   and cannot be extrapolated. Do not claim causal damage or productivity gains.
+7. **QA Review and Move Plan.** Save an immutable, revision-bound draft,
+   record a QA review and manager approval, and explicitly record an approved
+   planning revision only after authorized independent site verification.
+   No WMS writes or warehouse execution occur.
+8. **Observed Pilot Results.** Download the aggregated measurement template,
+   enter authorized comparable before/after shift observations, and compare
+   damage, rehandled-case, picking-time, rebuild and replenishment rates by zone.
+   The measured descriptive results are kept separate from model estimates.
+9. **Stakeholder Brief.** Download the pilot plan and limitations.
 
-## Workflow
+## Database
 
-1. Overview explains the current baseline, proposed pallet-support metrics and the assumptions behind stable case placement.
-2. Decision-tree recommendation helps you enter product size, weight, support and crushability, then ranks the best warehouse slot options using practical fit and stability logic.
-3. Improve Existing Positions evaluates vacancies, swaps and bounded three-product cycles. Inspect current/proposed route maps and objective values with a focus on case compatibility and stable pallet construction.
-4. Follow a Sample Assignment compares identical case quantities on the explicit route and highlights support/crushability trade-offs in pallet formation.
-5. Place a New Product checks every location in the approved zone, then ranks feasible vacancies and bounded displacement chains using nearby case dimensions, height, directional packaging compatibility, category match, expected frequency and relocation effort. The score is a proxy, not physical pallet validation.
-6. QA Review saves an immutable scenario. Record reviewed before approved, with reviewer and notes. Approval does not execute moves, but it does create a decision record for safe pallet build planning.
-7. Data and Validation supports CSVs, scenario JSON, configurable pilot geometry and a 5,000-SKU synthetic warehouse across five zones (5,280 pick faces, 14,400 order lines). Loading a demo replaces the active in-memory draft. Existing-layout exhaustive search is disabled in the UI above 500 SKUs; new-product placement is warehouse-scale.
-8. Stakeholder Brief provides a downloadable pilot outline focused on pallet stability and picker safety.
+The app uses local SQLite (`data/smartslot.sqlite3`) in anonymous synthetic
+demo mode or PostgreSQL with basic application authentication, role controls,
+transactional masters/assignments, versioned proposals, review history,
+relocation records and audit events. PostgreSQL is not provisioned automatically.
+See [database setup](docs/database.md). The old `data/scenarios.sqlite3` remains
+untouched. Do not upload confidential data to a public demo. Before operational
+deployment use approved infrastructure, certificate verification, enterprise
+identity, backup/recovery, schema migrations and a security review.
 
-SQLite snapshots and review history live in `data/scenarios.sqlite3`. Export/import scenario JSON includes data, configuration and proposed assignments; review history stays in the local database and is not imported as an approval. This is not enterprise authentication or a production approval system.
+## Modules
 
-## Modules and retained features
+- `models`, `validation`, `sample_data`: typed masters, hard fit constraints and synthetic data.
+- `new_product`: ranked vacant and displacement alternatives.
+- `scalable_optimizer`: bounded within-zone sparse co-pick delta search.
+- `pallet_builder`: sequential 3D placement and cumulative modeled support.
+- `evaluation`: assignment-level pairing and illustrative travel.
+- `pilot_metrics`: aggregate observed pilot denominators and rates.
+- `movement`, `persistence`, `database`: staged modeled move plans, snapshots and relational persistence.
+- `app/analysis_ui.py`: 3D comparison and executive dashboard.
 
-`models`, `validation`, `sample_data`, `evaluation`, `optimization`, `movement`, and `persistence` separate the decision workflow. Original SKU generation, random/PRIME assignment, heatmaps and truck-arrival helpers remain available for legacy experiments. They are not the grocery constraint engine. Legacy picking now traverses each order by aisle rather than making one dock trip per line.
-
-The new “Place a New Product” workflow behaves like a guided decision tree: users enter case weight, dimensions, support, crushability, allowed levels and other slotting inputs, and the app recommends the best compatible slot while showing the reasoning path and candidate moves.
-
-See [algorithm](docs/algorithm.md), [data dictionary](docs/data_dictionary.md) and [stakeholder brief / walkthrough / pilot](docs/stakeholder_brief.md).
+Legacy small-layout exhaustive optimizer and generic random/PRIME helpers
+remain for comparison and regression testing; they are not the warehouse-scale
+engine. See [algorithm details](docs/algorithm.md), [data dictionary](docs/data_dictionary.md),
+[stakeholder brief](docs/stakeholder_brief.md) and [deployment checklist](docs/deployment.md).
 
 ## Limits
 
-Heuristic search is bounded, not globally optimal. Existing-layout optimization performs at most three passes; three-cycles cover only the first twelve movable products. New-product search checks every location in the approved zone before ranking up to 40 occupied targets with at most 10,000 additional chain checks and the configured displacement depth. No feasible result means none found within those limits. No physical pallet simulation, layer packing, aggregate stacking-load proof, damage prediction, WMS/Vocollect integration, operational execution, enterprise identities or production approval controls are implemented. Shared rack-beam loads and geometric stock packing require measured data and a future model. Declared stock capacity is checked separately from upright case fit. Geometry/timing and synthetic case characteristics require local validation. Do not use illustrative load ratings as manufacturer specifications.
-
-## SmartSlot QA placement walkthrough
-
-1. In Data and Validation, load the 5,000-SKU synthetic warehouse (save existing drafts first).
-2. Open Place a New Product. Enter the SKU, case weight, upright length/width/height,
-   category and approved zone. Confirm measured stock, permitted levels and packaging
-   ratings; the provided packaging defaults are illustrative, not specifications.
-3. Set the maximum displacement depth (0 for vacancies only). Confirm the QA
-   verification requirement and request recommendations.
-4. Compare ranked results, actual immediate earlier/later neighbors in the same aisle,
-   dimensional and directional scores, rejected constraints and move counts.
-5. Choose a draft, then use the existing QA Review and Move Plan workflow.
-   The app does not alter actual warehouse records or execute moves.
-
-The five-zone test layout is fabricated. It is not a representation of a particular
-distribution centre. See [algorithm](docs/algorithm.md) for score details and limits.
+Model fit checks use declared location dimensions, weight and stock limits,
+zone, permitted levels, locks and replenishment flag. Free-text handling and
+location restrictions, chemical segregation, shared rack-beam loads,
+manufacturer packaging ratings and all site-specific policies need independent
+verification. Case footprints and upright geometry are approximate; rotation in
+the pallet simulator requires explicit case permission. The placement search
+is bounded and can omit possible arrangements. The cumulative-load model assumes
+full planar contact and proportional-area sharing of vertical load. It does not
+model friction, material deformation, dynamic forces, center-of-gravity stability,
+wrapping, interlocking, human biomechanical reach or actual rehandling. The
+side-switch/access proxy and timing are assumptions, not measured ergonomics.
+A lower training objective does not guarantee a better held-out simulation.
+The model never makes a safety, damage-reduction, cash-savings or global-optimality
+guarantee.

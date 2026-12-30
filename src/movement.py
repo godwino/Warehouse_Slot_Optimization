@@ -18,6 +18,9 @@ def move_plan(products,locations,target):
             step(ready,pending.pop(ready),'Final placement; route/support objective or new-product placement'); continue
         staged=False
         for s in pending:
+            # Staging must actually free a pending destination, not move a NEW SKU around.
+            if current.get(s) not in set(pending.values()):
+                continue
             vacancy=next((l for l in locations if l.location_id not in occupied and not l.locked and not fit(ps[s],l)),None)
             if vacancy:
                 step(s,vacancy.location_id,'Temporary compatible staging to resolve cycle'); staged=True; break

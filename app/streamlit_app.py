@@ -3,16 +3,20 @@
 import sys
 import json
 from pathlib import Path
-from dataclasses import asdict
+from dataclasses import asdict, replace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pandas as pd
 import streamlit as st
+from sqlalchemy.exc import SQLAlchemyError
 from src.models import Product, Config
-from src.sample_data import sample, warehouse_sample
+from src.sample_data import sample, warehouse_sample, pallet_stress_sample
 from src.validation import validate, csv_text, read_csv
 from src.evaluation import compare, frequencies, sequence, pallet_stability_proxy, stable_recommendation_table
-from src.optimization import optimize, place_new
-from src.persistence import Store, snapshot, restore
+from src.optimization import place_new
+from src.scalable_optimizer import optimize_warehouse
+from app.analysis_ui import show_pallet_builder, show_executive, show_pilot, pallet_controls
+from src.persistence import snapshot, restore
+from app.database_ui import setup_database, authenticate_ui, show_database, show_qa_database, load_session
 from src.movement import move_plan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,16 +35,26 @@ def main():
         'case placement, not live warehouse execution. All recommendations still '
         'require QA review before use.'
     )
-    if 'dataset' not in st.session_state:
-        c = Config()
-        p, l, o = sample(c)
-        st.session_state.dataset = (p, l, o, c, {x.sku: x.location for x in p})
+    try:
+        database, require_login = setup_database()
+        actor, role = authenticate_ui(database, require_login)
+        if 'dataset' not in st.session_state:
+            recorded = database.read_master(actor)
+            if recorded:
+                load_session(recorded[1], recorded[0])
+            else:
+                c = Config()
+                p, l, o = sample(c)
+                load_session(snapshot(p, l, o, c, {x.sku: x.location for x in p}))
+    except (SQLAlchemyError, PermissionError, ValueError):
+        st.error('Unable to load the planning database. Check the connection and account permissions.')
+        st.stop()
     p, l, o, c, a = st.session_state.dataset
     page = st.sidebar.radio(
         'Workspace',
         ['Overview', 'Place a New Product', 'Improve Existing Positions',
-         'Follow a Sample Assignment', 'QA Review and Move Plan',
-         'Data and Validation', 'Stakeholder Brief']
+         'Follow a Sample Assignment', '3D Pallet Builder', 'Executive Dashboard', 'Observed Pilot Results', 'QA Review and Move Plan',
+         'Data and Validation', 'Warehouse Database', 'Stakeholder Brief']
     )
     st.sidebar.caption(f'Active dataset: {len(p):,} SKUs · {len(l):,} locations · {len({x.zone for x in l})} zones. Verify the source and route before use.')
     base = {x.sku: x.location for x in p if x.location}
@@ -102,47 +116,65 @@ def main():
             'for QA review.'
         )
     elif page == 'Improve Existing Positions':
+        st.subheader('Warehouse-wide slot optimization')
+        st.caption('Bounded vacancy/swap search by approved zone. It optimizes training-period co-pick sequence and adjacent case compatibility, not physical safety.')
+        if a != base:
+            st.warning('Re-running the optimizer replaces the active draft layout. Save it first. Unslotted new products must be handled separately.')
         with st.form('priorities'):
-            penalty = st.number_input('Penalty per relocated product', 0., 1., c.move_penalty, step=.001)
-            tw = st.number_input('Weight for illustrative meters per order line', 0., 1., float(c.travel_weight), step=.001)
-            if len(p) > 500:
-                st.warning('Exhaustive existing-layout search is disabled above 500 SKUs pending a scalable optimizer. New-product placement supports the full warehouse.')
-            if st.form_submit_button('Find feasible improvements', disabled=len(p) > 500):
-                c.move_penalty = penalty
-                c.travel_weight = tw
-                with st.spinner('Evaluating vacancies, swaps and bounded cycles'):
-                    r = optimize(p, l, o, c)
-                a = r['assignment']
-                st.session_state.dataset = (p, l, o, c, a)
-                st.session_state.result = r
-        if 'result' in st.session_state:
-            r = st.session_state.result
+            penalty = st.number_input('Penalty per relocated SKU', 0., 1., float(c.move_penalty), step=.001, format='%.3f')
+            tw = st.number_input('Frequency-weighted early-route preference', 0., 1., float(c.travel_weight), step=.01)
+            adj = st.number_input('Adjacent-case compatibility weight', 0., 1., .15, step=.05)
+            max_moves = st.slider('Maximum changed SKUs per zone', 1, 50, 10)
+            targets = st.slider('Priority SKUs examined per zone', 10, 150, 60)
+            guard = st.checkbox('Require 3D improvement on affected training assignments',value=False)
+            checks = st.slider('3D candidate checks per zone (if enabled)', 1, 30, 12)
+            strict_switch = st.checkbox('3D guard: also reject candidates with more modeled side switches')
+            with st.expander('3D training guard assumptions'):
+                pallet_cfg = pallet_controls('optimizer_guard')
+            run = st.form_submit_button('Find feasible improvements', disabled=len(base)!=len(p))
+        if run:
+            try:
+                cc = replace(c,move_penalty=penalty,travel_weight=tw)
+                with st.spinner('Evaluating sparse co-pick relationships and compatible pick faces'):
+                    r = optimize_warehouse(p,l,o,cc,moves_per_zone=max_moves,priority_limit=targets,adjacency_weight=adj,
+                                            pallet_guard=guard,pallet_checks_per_zone=checks,pallet_config=pallet_cfg,strict_side_switches=strict_switch)
+                a=r['assignment'];c=cc
+                st.session_state.dataset=(p,l,o,c,a)
+                st.session_state.result=(st.session_state.dataset,r)
+                st.session_state.pop('pallet_comparison',None)
+                st.session_state.pop('pallet_visual',None)
+            except (ValueError,RuntimeError) as e:
+                st.error(str(e))
+        state=st.session_state.get('result')
+        if isinstance(state,tuple) and state[0] is st.session_state.dataset:
+            r=state[1]
             st.info(r['status'])
-            st.json({k: v for k, v in r.items() if k not in ('assignment', 'plan')})
-        cols = st.columns(2)
-        for col, label, layout in [(cols[0], 'Current aisle map', base), (cols[1], 'Proposed aisle map', a)]:
-            rows = []
-            inv = {v: k for k, v in layout.items()}
-            ps = {x.sku: x for x in p}
-            for loc in sorted(l, key=lambda x: x.route):
-                sku = inv.get(loc.location_id, 'EMPTY')
-                prod = ps.get(sku)
-                rows.append({
-                    'aisle': loc.aisle,
-                    'bay': loc.bay,
-                    'route': loc.route,
-                    'slot': loc.location_id,
-                    'SKU': sku,
-                    'description': prod.description if prod else '',
-                    'locked': loc.locked or bool(prod and prod.locked),
-                })
-            col.subheader(label)
-            col.dataframe(rows, height=450, use_container_width=True)
-        moves = [{'SKU': s, 'from': base.get(s, 'NEW'), 'to': d, 'reason': 'Selected feasible objective improvement; supporting and safer case placement balanced against move cost'} for s, d in a.items() if base.get(s) != d]
+            c1,c2,c3=st.columns(3)
+            c1.metric('Changed SKUs',r['products_moved'])
+            c2.metric('Training order lines',r['training_lines'])
+            c3.metric('Held-out order lines',r['holdout_lines'])
+            if r['holdout_sequence_before'] is not None:
+                st.write(f"Held-out sequence proxy (lower preferred): {r['holdout_sequence_before']:.4f} → {r['holdout_sequence_after']:.4f}")
+            st.dataframe(r['zones'])
+            st.caption(f"Candidate checks: {r['candidate_checks']:,}. Search is bounded; no global optimality guarantee. An improving training objective does not guarantee a better evaluation result.")
+            if r['pallet_training_guard']:
+                st.caption('3D guard: require improved modeled time or placement completion without worsening exceptions or unmodeled access on up to three affected training assignments. The optional stricter switch rule also requires no increase in side switches. Holdout data is never used to accept a move.')
+        zone=st.selectbox('Show zone locations',sorted({x.zone for x in l}))
+        cols=st.columns(2);ps={x.sku:x for x in p}
+        for col,label,layout in [(cols[0],'Recorded aisle map',base),(cols[1],'Proposed aisle map',a)]:
+            inv={v:k for k,v in layout.items()}
+            rows=[]
+            for loc in sorted((x for x in l if x.zone==zone),key=lambda x:x.route):
+                sku=inv.get(loc.location_id,'EMPTY');prod=ps.get(sku)
+                rows.append({'aisle':loc.aisle,'bay':loc.bay,'slot':loc.location_id,'SKU':sku,
+                             'description':prod.description if prod else '', 'locked':loc.locked or bool(prod and prod.locked)})
+            col.subheader(label);col.dataframe(rows,height=400)
+        moves=[{'SKU':s,'from':base.get(s,'NEW'),'to':dest,'zone':ps[s].zone,
+                'product':ps[s].description} for s,dest in a.items() if base.get(s)!=dest]
+        st.write('Proposed changed pick faces')
         st.dataframe(moves)
-        for row in moves:
-            prod = next(x for x in p if x.sku == row['SKU'])
-            st.caption(f"{prod.description}: {prod.packaging}; support {prod.support:.2f}, crushability {prod.crushability:.2f}, case {prod.weight_kg:g} kg. {row['from']} to {row['to']}; see matched assignment sequence to review case compatibility and pallet stability.")
+        st.download_button('Download proposed changes (CSV)',pd.DataFrame(moves).to_csv(index=False),'proposed_slots.csv')
+        st.caption('Use 3D Pallet Builder and Executive Dashboard to evaluate the proposal before QA review.')
     elif page == 'Place a New Product':
         st.subheader('New product placement')
         st.caption('Enter the measured case weight and dimensions, confirm its approved zone and packaging constraints, then compare ranked pick faces.')
@@ -240,40 +272,16 @@ def main():
                 for i, x in enumerate(sequence(lines, layout, l))
             ])
         st.write('The same products and quantities follow explicit route sequence. Earlier supporting cases may improve the proxy. This illustration does not model layers, placement orientation, total top load or physical stability in detail.')
+    elif page == '3D Pallet Builder':
+        show_pallet_builder(st.session_state.dataset)
+    elif page == 'Executive Dashboard':
+        show_executive(st.session_state.dataset)
+    elif page == 'Observed Pilot Results':
+        show_pilot()
     elif page == 'QA Review and Move Plan':
-        (ROOT / 'data').mkdir(exist_ok=True)
-        store = Store(ROOT / 'data' / 'scenarios.sqlite3')
-        plan = move_plan(p, l, a)
-        st.info('Approval records a local decision only. It does not execute moves or change Vocollect/WMS.')
-        st.write('Local SQLite is not enterprise authentication or a production approval system. Reviewer names are self-reported.')
-        if not plan['safe']:
-            st.error('; '.join(plan['errors']))
-        st.dataframe(plan['steps'])
-        st.download_button('Download action list', pd.DataFrame(plan['steps']).to_csv(index=False), 'move_plan.csv')
-        name = st.text_input('Scenario name', 'Zone 1 QA candidate')
-        if st.button('Save immutable draft'):
-            st.session_state.sid = store.save(name, snapshot(p, l, o, c, a))
-            st.success('Draft saved')
-        choices = store.list()
-        if choices:
-            sid = st.selectbox('Saved scenario', choices, format_func=lambda x: f'{x[0]}: {x[1]}')[0]
-            payload = store.load(sid)
-            st.download_button('Export selected scenario JSON', json.dumps(payload, indent=2), 'scenario.json')
-            if st.button('Load selected scenario'):
-                st.session_state.dataset = restore(payload)
-                st.rerun()
-            st.dataframe(store.history(sid), column_config={0: 'Status', 1: 'Reviewer', 2: 'Notes', 3: 'UTC timestamp'})
-            with st.form('review'):
-                status = st.selectbox('Next review state', ['reviewed', 'approved', 'rejected'])
-                reviewer = st.text_input('Reviewer')
-                notes = st.text_area('Review notes')
-                if st.form_submit_button('Record decision'):
-                    try:
-                        store.review(sid, status, reviewer, notes)
-                        st.success('Decision recorded for saved scenario')
-                    except ValueError as e:
-                        st.error(str(e))
-        store.db.close()
+        show_qa_database(database, actor, role, (p, l, o, c, a))
+    elif page == 'Warehouse Database':
+        show_database(database, actor, role, (p, l, o, c, a))
     elif page == 'Data and Validation':
         st.write('Import all three CSVs together. Validation is atomic: any error keeps the current dataset. Templates include all columns; booleans use true/false. Stock capacity and rack limits are declared values, not inferred from case volume.')
         uploads = {}
@@ -306,7 +314,7 @@ def main():
                         pp, ll, oo = parsed['products'], parsed['locations'], parsed['orders']
                         aa = {x.sku: x.location for x in pp if x.location}
                         restore(snapshot(pp, ll, oo, c, aa))
-                        st.session_state.dataset = (pp, ll, oo, c, aa)
+                        load_session(snapshot(pp, ll, oo, c, aa))
                         st.rerun()
                     except ValueError as e:
                         errors.append(str(e))
@@ -316,9 +324,15 @@ def main():
         st.write('Load 5,000 fabricated products across five zones and 5,280 test pick faces. This replaces the active in-memory dataset; save your scenario first.')
         if st.button('Load 5,000-SKU synthetic warehouse'):
             pp, ll, oo, cc = warehouse_sample()
-            st.session_state.dataset = (pp, ll, oo, cc, {x.sku: x.location for x in pp})
+            load_session(snapshot(pp, ll, oo, cc, {x.sku: x.location for x in pp}))
             st.session_state.pop('placement', None)
             st.session_state.pop('result', None)
+            st.rerun()
+        st.subheader('Two-SKU controlled sequence example')
+        st.caption('Deliberately constructed synthetic stress test: fragile cartons precede water cases. It demonstrates model behavior only, not expected operational savings. Loading replaces the active draft.')
+        if st.button('Load pallet sequence stress test'):
+            pp,ll,oo,cc=pallet_stress_sample()
+            load_session(snapshot(pp,ll,oo,cc,{x.sku:x.location for x in pp}))
             st.rerun()
         st.subheader('Observed picking frequency and case velocity')
         st.dataframe(pd.DataFrame(frequencies(o)).T)
@@ -334,14 +348,14 @@ def main():
                 cc = Config(aisles, start, end, spacing, aisle_space, speed, handling, c.move_penalty, c.travel_weight)
                 try:
                     pp, ll, oo = sample(cc)
-                    st.session_state.dataset = (pp, ll, oo, cc, {x.sku: x.location for x in pp})
+                    load_session(snapshot(pp, ll, oo, cc, {x.sku: x.location for x in pp}))
                     st.rerun()
                 except ValueError as e:
                     st.error(str(e))
         imported = st.file_uploader('Import scenario JSON', type='json')
         if imported and st.button('Validate and load scenario'):
             try:
-                st.session_state.dataset = restore(json.loads(imported.getvalue()))
+                load_session(json.loads(imported.getvalue()))
                 st.rerun()
             except (ValueError, KeyError, TypeError) as e:
                 st.error(f'Invalid scenario: {e}')
